@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Level</title>
+<meta name="description" content="Bubble level for surfaces and edges, with a camera laser-line mode.">
+<meta name="theme-color" content="#0d0d0f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Level">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<style>
+:root {
+  --bg: #0d0d0f; --panel: #17171b; --line: #24242a; --fn: #2c2c33; --fn-hi: #4b4b55;
+  --text: #f4f4f6; --dim: #8d8d96; --faint: #4f4f57; --err: #ff7a6e;
+  --accent: #ffb547; --ink: #241602; --soft: rgba(255,181,71,.15); --soft-hi: rgba(255,181,71,.34);
+  --ok: #4cd97b; --ok-soft: rgba(76,217,123,.16);
+  --laser: #3dff7a; --laser-glow: rgba(61,255,122,.45);
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  color-scheme: dark;
+}
+#app[data-color="red"] { --laser: #ff3b3b; --laser-glow: rgba(255,59,59,.5); }
+#app.is-level { --hi: var(--ok); --hi-soft: var(--ok-soft); }
+#app:not(.is-level) { --hi: var(--accent); --hi-soft: var(--soft); }
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); overflow: hidden; overscroll-behavior: none; }
+body { position: fixed; inset: 0; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: 100%; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; touch-action: manipulation; }
+[hidden] { display: none !important; }
+#app {
+  position: fixed; inset: 0; max-width: 520px; margin: 0 auto;
+  display: flex; flex-direction: column;
+  padding: max(env(safe-area-inset-top), 10px) 14px max(env(safe-area-inset-bottom), 14px);
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+}
+
+/* header */
+.top { display: flex; align-items: center; justify-content: space-between; height: 44px; flex: none; gap: 8px; }
+.seg { display: inline-flex; background: var(--panel); border-radius: 12px; padding: 3px; gap: 2px; }
+.seg button { height: 32px; padding: 0 14px; border-radius: 9px; font-size: 15px; font-weight: 600; color: var(--dim); }
+.seg button.on { background: var(--fn); color: var(--text); }
+.iconbtn { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; color: var(--dim); flex: none; }
+.iconbtn:active { background: var(--panel); }
+.iconbtn svg { width: 24px; height: 24px; }
+
+.status { display: flex; gap: 6px; height: 34px; align-items: center; flex: none; }
+.chip { height: 26px; padding: 0 10px; border-radius: 999px; background: var(--panel); color: var(--dim); font-size: 12px; font-weight: 600; letter-spacing: .03em; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }
+.chip.on { color: var(--accent); background: var(--soft); }
+.chip.good { color: var(--ok); background: var(--ok-soft); }
+.chip i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+#app[data-mode="laser"] .status .lvl { display: none; }
+
+/* views */
+.views { position: relative; flex: 1 1 auto; min-height: 0; margin: 2px 0 12px; }
+.view { position: absolute; inset: 0; display: none; }
+#app[data-mode="surface"] #surfaceView, #app[data-mode="edge"] #edgeView, #app[data-mode="laser"] #laserView { display: flex; }
+
+.big { font-weight: 200; font-size: clamp(56px, 17vw, 92px); line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text); transition: color .2s; }
+.big .u { font-size: .42em; font-weight: 300; color: var(--dim); margin-left: .08em; letter-spacing: 0; }
+.big .u.deg { font-size: 1em; font-weight: 200; margin-left: 0; color: inherit; }
+.is-level .big { color: var(--ok); }
+.sub { color: var(--dim); font-size: 14px; min-height: 18px; margin-top: 6px; text-align: center; white-space: nowrap; }
+.is-level .sub { color: var(--ok); }
+
+/* surface */
+#surfaceView { flex-direction: column; align-items: center; }
+.sread { flex: none; display: flex; flex-direction: column; align-items: center; padding: 4px 0 14px; }
+.sgrid { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: var(--vs, 280px) 30px; grid-template-rows: var(--vs, 280px) 30px auto; gap: 14px; align-content: center; justify-content: center; }
+.vial { position: relative; width: var(--vs, 280px); height: var(--vs, 280px); border-radius: 50%;
+  background: radial-gradient(circle at 50% 42%, #1c1c21, #111114 70%); box-shadow: inset 0 0 0 1.5px #2a2a31, inset 0 10px 30px rgba(0,0,0,.45); }
+.vial svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.rings circle { fill: none; stroke: #26262d; stroke-width: .8; }
+.rings line { stroke: #26262d; stroke-width: .8; }
+.rings text { fill: var(--faint); font-size: 6.5px; font-weight: 600; }
+.rings .target { stroke: var(--hi); stroke-width: 1.4; opacity: .75; transition: stroke .2s; }
+.bubble { position: absolute; left: 50%; top: 50%; width: var(--bs, 46px); height: var(--bs, 46px); margin: calc(var(--bs, 46px) / -2) 0 0 calc(var(--bs, 46px) / -2); border-radius: 50%; will-change: transform;
+  background: radial-gradient(circle at 36% 30%, rgba(255,255,255,.92), rgba(255,255,255,.28) 34%, var(--hi-soft) 62%, color-mix(in srgb, var(--hi) 55%, transparent));
+  box-shadow: 0 0 0 1.5px var(--hi), 0 0 22px color-mix(in srgb, var(--hi) 30%, transparent); }
+.tube { position: relative; border-radius: 999px; background: linear-gradient(#141418, #19191e); box-shadow: inset 0 0 0 1.5px #2a2a31; }
+.tube.h { height: 30px; }
+.tube.v { width: 30px; }
+.tube .m { position: absolute; background: #34343c; }
+.tube.h .m { top: 5px; bottom: 5px; width: 2px; left: 50%; }
+.tube.v .m { left: 5px; right: 5px; height: 2px; top: 50%; }
+.tube.h .m:first-child { margin-left: -28px; } .tube.h .m:nth-child(2) { margin-left: 26px; }
+.tube.v .m:first-child { margin-top: -28px; } .tube.v .m:nth-child(2) { margin-top: 26px; }
+.tb { position: absolute; left: 50%; top: 50%; border-radius: 999px; will-change: transform;
+  background: linear-gradient(rgba(255,255,255,.7), var(--hi-soft) 55%, color-mix(in srgb, var(--hi) 50%, transparent));
+  box-shadow: 0 0 0 1.5px var(--hi); }
+.tube.h .tb { width: 44px; height: 18px; margin: -9px 0 0 -22px; }
+.tube.v .tb { width: 18px; height: 44px; margin: -22px 0 0 -9px; }
+.xy { grid-column: 1 / -1; display: flex; justify-content: center; gap: 22px; color: var(--dim); font-size: 14px; font-variant-numeric: tabular-nums; }
+.xy b { color: var(--text); font-weight: 500; margin-left: 4px; }
+
+/* edge */
+#edgeView { overflow: hidden; border-radius: 20px; background: #111114; }
+.horizon { position: absolute; left: 50%; top: 50%; width: 300vmax; height: 300vmax; margin: -150vmax 0 0 -150vmax; will-change: transform;
+  background: linear-gradient(transparent 50%, #1d1d22 50%); }
+.horizon::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 2px; margin-top: -1px; background: var(--hi); opacity: .8; transition: background .2s; }
+.is-level .horizon { background: linear-gradient(transparent 50%, #12261a 50%); }
+.ebox { position: absolute; left: 50%; top: 50%; width: var(--eb, 320px); height: var(--eb, 320px); margin: calc(var(--eb, 320px) / -2) 0 0 calc(var(--eb, 320px) / -2);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; transition: transform .25s ease; }
+.ebox .ref { position: absolute; left: 0; right: 0; top: 50%; border-top: 1.5px dashed rgba(255,255,255,.16); }
+.ebox .eread { position: absolute; left: 0; right: 0; top: 8%; display: flex; flex-direction: column; align-items: center; }
+.ebox .tube { position: absolute; left: 10%; right: 10%; bottom: 12%; }
+.ebox .hint { position: absolute; left: 0; right: 0; bottom: 3%; text-align: center; color: var(--dim); font-size: 13px; }
+.emsg { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; color: var(--dim); font-size: 16px; line-height: 1.5; padding: 20px; background: rgba(13,13,15,.82); }
+
+/* laser */
+#laserView { overflow: hidden; border-radius: 20px; background: #000; touch-action: none; }
+#cam { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.beam { position: absolute; left: 50%; top: 50%; width: 300vmax; height: 2px; margin: -1px 0 0 -150vmax; pointer-events: none; will-change: transform;
+  background: var(--laser); box-shadow: 0 0 4px 1px var(--laser), 0 0 16px 3px var(--laser-glow); }
+.beam.plumb { height: 1px; margin-top: -.5px; opacity: .75; box-shadow: 0 0 6px 1px var(--laser-glow); }
+.blabel { position: absolute; left: calc(150vmax + 26px); bottom: 8px; font-size: 11px; font-weight: 700; letter-spacing: .06em; color: var(--laser); text-shadow: 0 1px 3px rgba(0,0,0,.9); white-space: nowrap; }
+.reticle { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,.7); pointer-events: none; box-shadow: 0 0 0 1px rgba(0,0,0,.3); }
+.lread { position: absolute; left: 10px; right: 10px; top: 10px; display: flex; justify-content: space-between; pointer-events: none; }
+.lread span { background: rgba(0,0,0,.55); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); padding: 6px 10px; border-radius: 10px; font-size: 13px; color: #ccc; font-variant-numeric: tabular-nums; }
+.lread b { color: #fff; font-weight: 600; margin-left: 4px; }
+.lhelp { position: absolute; left: 10px; right: 10px; bottom: 10px; text-align: center; font-size: 12px; color: rgba(255,255,255,.75); text-shadow: 0 1px 3px #000; pointer-events: none; }
+.lmsg { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; color: var(--dim); font-size: 15px; line-height: 1.5; padding: 24px; }
+.frozen .beam, .frozen .blabel { animation: none; }
+#laserView.frozen::after { content: "FROZEN"; position: absolute; left: 50%; top: 52px; transform: translateX(-50%); font-size: 11px; font-weight: 700; letter-spacing: .08em; color: var(--ink); background: var(--accent); padding: 3px 8px; border-radius: 6px; }
+
+/* bottom bar */
+.bar { display: flex; gap: 8px; flex: none; }
+.bb { flex: 1; height: 52px; border-radius: 16px; background: var(--panel); color: var(--text); font-size: 15px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 7px; transition: background-color .25s; }
+.bb:active { background: var(--fn); transition: none; }
+.bb svg { width: 19px; height: 19px; color: var(--dim); }
+.bb.on { background: var(--soft); color: var(--accent); }
+.bb.on svg { color: var(--accent); }
+#app[data-mode="laser"] .bb[data-for="level"], #app:not([data-mode="laser"]) .bb[data-for="laser"] { display: none; }
+
+/* calibration panel */
+.calpanel { position: absolute; left: 0; right: 0; top: 0; z-index: 5; background: rgba(28,28,33,.96); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  border-radius: 18px; padding: 14px 16px 16px; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+.cp-head { display: flex; justify-content: space-between; align-items: center; }
+.cp-step { font-size: 12px; font-weight: 700; letter-spacing: .06em; color: var(--accent); text-transform: uppercase; }
+.cp-cancel { color: var(--dim); font-size: 15px; padding: 4px 0 4px 12px; }
+.cp-text { font-size: 17px; line-height: 1.35; margin: 6px 0 12px; }
+.cp-prog { height: 6px; border-radius: 3px; background: var(--fn); overflow: hidden; }
+.cp-prog i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 3px; }
+.cp-note { font-size: 13px; color: var(--dim); margin-top: 8px; min-height: 17px; }
+
+.notice { position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; background: #2b2b31; color: var(--text); border-radius: 14px; padding: 12px 14px; font-size: 14px; line-height: 1.4; }
+
+/* start screen */
+.startscrim { position: fixed; inset: 0; z-index: 50; background: var(--bg); display: flex; align-items: center; justify-content: center; padding: 30px; }
+.startcard { max-width: 340px; text-align: center; }
+.startcard img { width: 88px; height: 88px; border-radius: 20px; box-shadow: 0 0 0 1px #2a2a31; }
+.startcard h1 { font-size: 30px; font-weight: 700; margin: 16px 0 6px; }
+.startcard p { color: var(--dim); font-size: 16px; line-height: 1.45; margin: 0 0 26px; }
+.bigbtn { width: 100%; height: 56px; border-radius: 16px; background: var(--accent); color: var(--ink); font-size: 18px; font-weight: 700; }
+.bigbtn:active { filter: brightness(1.15); }
+.startcard .err { color: var(--err); font-size: 14px; margin: 16px 0 0; }
+
+/* sheets */
+.sheet { position: fixed; inset: 0; z-index: 20; background: var(--bg); display: flex; flex-direction: column; max-width: 520px; margin: 0 auto;
+  padding-top: max(env(safe-area-inset-top), 10px); transform: translateY(100%); visibility: hidden;
+  transition: transform .3s cubic-bezier(.2,.8,.2,1), visibility 0s linear .3s; }
+.sheet.open { transform: none; visibility: visible; transition-delay: 0s; }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; height: 44px; padding: 0 16px; flex: none; }
+.sheet-head h2 { margin: 0; font-size: 17px; font-weight: 600; }
+.txtbtn { font-size: 17px; color: var(--accent); padding: 8px 0; min-width: 60px; }
+.txtbtn.right { text-align: right; font-weight: 600; }
+.sbody { overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; flex: 1; padding: 0 16px max(env(safe-area-inset-bottom), 24px); }
+.sbody h3 { font-size: 13px; font-weight: 600; color: var(--dim); text-transform: uppercase; letter-spacing: .05em; margin: 22px 4px 8px; }
+.group { background: var(--panel); border-radius: 14px; overflow: hidden; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 50px; padding: 8px 14px; font-size: 16px; border-top: 1px solid var(--line); width: 100%; text-align: left; }
+.row:first-child { border-top: 0; }
+.row .val { color: var(--dim); font-size: 15px; text-align: right; }
+.row .val.good { color: var(--ok); }
+.row .val.rel { color: var(--accent); }
+button.row:active { background: var(--fn); }
+.row.danger { color: var(--err); justify-content: center; }
+.row.col { flex-direction: column; align-items: stretch; gap: 10px; padding: 12px 14px 14px; }
+.row.col .rh { display: flex; justify-content: space-between; }
+.seg.full { display: flex; width: 100%; }
+.seg.full button { flex: 1; padding: 0 6px; }
+.note { color: var(--dim); font-size: 13px; line-height: 1.45; margin: 8px 4px 0; }
+.help { color: #c9c9cf; font-size: 15px; line-height: 1.5; padding: 4px 4px 0; }
+.help p { margin: 0 0 12px; }
+.help b { color: var(--text); font-weight: 600; }
+input.sw { -webkit-appearance: none; appearance: none; width: 51px; height: 31px; border-radius: 16px; background: var(--fn); position: relative; flex: none; margin: 0; cursor: pointer; transition: background .2s; }
+input.sw::after { content: ""; position: absolute; left: 2px; top: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 4px rgba(0,0,0,.3); transition: transform .2s; }
+input.sw:checked { background: var(--ok); }
+input.sw:checked::after { transform: translateX(20px); }
+input[type="range"] { width: 100%; accent-color: var(--accent); }
+
+.scrim { position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,.5); display: flex; align-items: flex-end; justify-content: center; opacity: 0; visibility: hidden; transition: opacity .2s, visibility 0s linear .2s; }
+.scrim.open { opacity: 1; visibility: visible; transition-delay: 0s; }
+.asheet { width: 100%; max-width: 520px; padding: 0 10px max(env(safe-area-inset-bottom), 10px); display: flex; flex-direction: column; gap: 8px; }
+.agroup { background: #232328; border-radius: 14px; overflow: hidden; }
+.atitle { padding: 14px 16px; text-align: center; color: var(--dim); font-size: 13px; line-height: 1.45; border-bottom: 1px solid #333339; }
+.atitle b { color: var(--text); font-weight: 600; font-size: 16px; display: block; margin-bottom: 4px; }
+.abtn { display: block; width: 100%; min-height: 56px; padding: 8px 14px; font-size: 18px; color: var(--accent); border-top: 1px solid #333339; }
+.abtn small { display: block; font-size: 12px; color: var(--dim); margin-top: 2px; }
+.abtn:first-of-type { border-top: 0; }
+.abtn.danger { color: var(--err); }
+.abtn.cancel { font-weight: 600; background: #232328; border-radius: 14px; }
+.abtn:active { background: #2e2e34; }
+
+.toast { position: fixed; left: 50%; top: calc(max(env(safe-area-inset-top), 10px) + 52px); transform: translate(-50%, -6px); z-index: 60; max-width: calc(100% - 40px);
+  background: #2b2b31; color: var(--text); padding: 9px 15px; border-radius: 16px; font-size: 14px; line-height: 1.35; text-align: center; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; }
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+</style>
+</head>
+<body>
+<div id="app" data-mode="surface" data-color="green">
+  <header class="top">
+    <div class="seg" id="modeSeg" role="tablist">
+      <button data-mode="surface" role="tab">Surface</button>
+      <button data-mode="edge" role="tab">Edge</button>
+      <button data-mode="laser" role="tab">Laser</button>
+    </div>
+    <button class="iconbtn" id="setBtn" aria-label="Settings">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
+    </button>
+  </header>
+
+  <div class="status">
+    <button class="chip lvl" id="autoChip" aria-label="Switch Surface and Edge automatically">AUTO</button>
+    <button class="chip lvl" id="calChip"></button>
+    <span class="chip on" id="holdChip" hidden>HOLDING</span>
+  </div>
+
+  <div class="views" id="views">
+    <!-- Surface: phone lying flat -->
+    <main class="view" id="surfaceView">
+      <div class="sread">
+        <div class="big" id="sBig"><span class="n">0.0</span><span class="u deg">°</span></div>
+        <div class="sub" id="sSub"></div>
+      </div>
+      <div class="sgrid">
+        <div class="vial" id="vial">
+          <svg class="rings" id="rings" viewBox="-100 -100 200 200"></svg>
+          <div class="bubble" id="bubble"></div>
+        </div>
+        <div class="tube v" id="yTube"><i class="m"></i><i class="m"></i><div class="tb" id="yBub"></div></div>
+        <div class="tube h" id="xTube"><i class="m"></i><i class="m"></i><div class="tb" id="xBub"></div></div>
+        <div></div>
+        <div class="xy"><span>X<b id="sX">0.0°</b></span><span>Y<b id="sY">0.0°</b></span></div>
+      </div>
+    </main>
+
+    <!-- Edge: phone standing on an edge, or a side against a post -->
+    <main class="view" id="edgeView">
+      <div class="horizon" id="horizon"></div>
+      <div class="ebox" id="eBox">
+        <div class="ref"></div>
+        <div class="eread">
+          <div class="big" id="eBig"><span class="n">0.0</span><span class="u deg">°</span></div>
+          <div class="sub" id="eSub"></div>
+        </div>
+        <div class="tube h" id="eTube"><i class="m"></i><i class="m"></i><div class="tb" id="eBub"></div></div>
+        <div class="hint" id="eHint"></div>
+      </div>
+      <div class="emsg" id="eMsg" hidden>Stand the phone on one of its edges,<br>or hold a side against a post.</div>
+    </main>
+
+    <!-- Laser: camera with a level line -->
+    <main class="view" id="laserView">
+      <video id="cam" playsinline muted autoplay></video>
+      <div class="beam plumb" id="plumb" hidden></div>
+      <div class="beam" id="beam"><span class="blabel" id="beamLabel">LENS HEIGHT</span></div>
+      <div class="reticle"></div>
+      <div class="lread"><span>Tilt<b id="lTilt">0.0°</b></span><span>Aim<b id="lAim">0.0°</b></span></div>
+      <div class="lhelp" id="lHelp">Drag the line to move it · double-tap to reset</div>
+      <div class="lmsg" id="lMsg" hidden></div>
+    </main>
+
+    <div class="calpanel" id="calPanel" hidden>
+      <div class="cp-head"><span class="cp-step" id="cpStep"></span><button class="cp-cancel" id="cpCancel">Cancel</button></div>
+      <div class="cp-text" id="cpText"></div>
+      <div class="cp-prog"><i id="cpBar"></i></div>
+      <div class="cp-note" id="cpNote"></div>
+    </div>
+    <div class="notice" id="notice" hidden></div>
+  </div>
+
+  <footer class="bar">
+    <button class="bb" data-for="level" id="calBtn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>Calibrate</button>
+    <button class="bb" data-for="level" id="holdBtn">
+      <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1.2"/><rect x="14" y="5" width="4" height="14" rx="1.2"/></svg>Hold</button>
+    <button class="bb" data-for="level" id="unitBtn" aria-label="Units"><span id="unitLab">Degrees</span></button>
+    <button class="bb" data-for="laser" id="plumbBtn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 3v18M3 12h18"/></svg>Plumb</button>
+    <button class="bb" data-for="laser" id="freezeBtn">
+      <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1.2"/><rect x="14" y="5" width="4" height="14" rx="1.2"/></svg>Freeze</button>
+    <button class="bb" data-for="laser" id="lineBtn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v4.5h4.5"/></svg>Re-center</button>
+  </footer>
+</div>
+
+<!-- Settings -->
+<div class="sheet" id="setSheet" aria-hidden="true">
+  <div class="sheet-head">
+    <span style="min-width:60px"></span>
+    <h2>Settings</h2>
+    <button class="txtbtn right" id="setClose">Done</button>
+  </div>
+  <div class="sbody">
+    <h3>Units</h3>
+    <div class="seg full" id="unitSeg">
+      <button data-unit="deg">Degrees</button>
+      <button data-unit="pct">%</button>
+      <button data-unit="inft">in/ft</button>
+      <button data-unit="mmm">mm/m</button>
+    </div>
+    <p class="note">% and in/ft are slope: rise over run. ¼ in/ft is a common drain slope.</p>
+
+    <h3>Level</h3>
+    <div class="group">
+      <label class="row">Switch Surface/Edge automatically <input type="checkbox" class="sw" id="optAuto"></label>
+      <label class="row">Tap (haptic) when level <input type="checkbox" class="sw" id="optHaptic"></label>
+      <label class="row">Beep when level <input type="checkbox" class="sw" id="optBeep"></label>
+    </div>
+
+    <h3>Calibration</h3>
+    <div class="group">
+      <div class="row">Surface <span class="val" id="calSurfStat"></span></div>
+      <div class="row">Edges <span class="val" id="calEdgeStat"></span></div>
+      <button class="row danger" id="calResetAll">Reset all calibration</button>
+    </div>
+
+    <h3>Laser</h3>
+    <div class="group">
+      <div class="row">Line color
+        <div class="seg" id="colorSeg"><button data-color="green">Green</button><button data-color="red">Red</button></div>
+      </div>
+      <div class="row col">
+        <div class="rh"><span>Lens field of view</span><span class="val" id="fovOut">70°</span></div>
+        <input type="range" id="optFov" min="45" max="95" step="1">
+      </div>
+    </div>
+    <p class="note">Field of view only matters when the camera is aimed up or down. If the line slides along the wall when you tilt the phone, nudge this until it stays put.</p>
+
+    <h3>How it works</h3>
+    <div class="help">
+      <p><b>Surface</b> — lay the phone screen-up. The bubble drifts to the high side, like a real vial. The big number is the total tilt; X and Y are each direction.</p>
+      <p><b>Edge</b> — stand the phone on any edge for level, or hold a side against a post or door frame for plumb. The number reads from the nearest level/plumb position.</p>
+      <p><b>Laser</b> — the line drawn over the camera is the true horizon, which passes through everything at the same height as the camera lens. Hold the phone at the height you want and mark where the line falls. Drag it up or down to run a level line through a mark; it stays level while you face the wall squarely.</p>
+      <p><b>Calibrate</b> sets true level for your phone (it also cancels the wobble from the camera bump): put it down, let it beep, turn it around in the same spot, let it beep again. <b>Zero</b> instead makes the current surface read 0.0° so you can match that angle somewhere else.</p>
+      <p><b>Hold</b> freezes the reading so you can check it after taking the phone out of a tight spot.</p>
+    </div>
+  </div>
+</div>
+
+<!-- Calibrate actions -->
+<div class="scrim" id="calScrim">
+  <div class="asheet">
+    <div class="agroup">
+      <div class="atitle" id="calTitle"></div>
+      <button class="abtn" data-a="cal">Calibrate<small>Most accurate · put down, turn around</small></button>
+      <button class="abtn" data-a="zero">Zero to this surface<small>Read 0.0° here, measure relative to it</small></button>
+      <button class="abtn danger" data-a="reset">Reset</button>
+    </div>
+    <button class="abtn cancel" data-a="cancel">Cancel</button>
+  </div>
+</div>
+
+<!-- First run on iPhone: motion access needs a tap -->
+<div class="startscrim" id="start" hidden>
+  <div class="startcard">
+    <img src="icons/icon-192.png" alt="">
+    <h1>Level</h1>
+    <p>Uses your phone's motion sensors. Tap Start, then Allow.</p>
+    <button class="bigbtn" id="startBtn">Start</button>
+    <p class="err" id="startErr" hidden></p>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
